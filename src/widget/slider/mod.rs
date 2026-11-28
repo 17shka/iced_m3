@@ -462,8 +462,6 @@ struct State<P: text::Paragraph> {
     ripple: Ripple,
     handle_width_spring: SpringValue<f32>,
     handle_position_spring: SpringValue<f32>,
-    icon_start_visibility_spring: SpringValue<f32>,
-    icon_end_visibility_spring: SpringValue<f32>,
 }
 
 impl<P: text::Paragraph> State<P> {
@@ -471,8 +469,6 @@ impl<P: text::Paragraph> State<P> {
         self.common.is_animating()
             || !self.handle_width_spring.is_at_rest()
             || !self.handle_position_spring.is_at_rest()
-            || !self.icon_start_visibility_spring.is_at_rest()
-            || !self.icon_end_visibility_spring.is_at_rest()
     }
 
     // Chase the cursor during continuous drag, then step all springs.
@@ -489,8 +485,6 @@ impl<P: text::Paragraph> State<P> {
         self.common.step(now);
         self.handle_width_spring.step(now);
         step_handle_spring(&mut self.handle_position_spring, now);
-        self.icon_start_visibility_spring.step(now);
-        self.icon_end_visibility_spring.step(now);
     }
 }
 
@@ -759,8 +753,6 @@ where
             ripple: Ripple::new(),
             handle_width_spring: SpringValue::new(HANDLE_WIDTH_IDLE, spatial_spring, now),
             handle_position_spring: SpringValue::new(factor, spatial_spring, now),
-            icon_start_visibility_spring: SpringValue::new(0.0, effects_spring, now),
-            icon_end_visibility_spring: SpringValue::new(0.0, effects_spring, now),
         };
 
         iced::advanced::widget::tree::State::new(state)
@@ -855,8 +847,6 @@ where
             &mut [
                 &mut state.common.label_scale_spring.spring,
                 &mut state.common.focus_ring_spring.spring,
-                &mut state.icon_start_visibility_spring.spring,
-                &mut state.icon_end_visibility_spring.spring,
                 &mut state.common.style_spring.spring,
             ],
         );
@@ -923,27 +913,6 @@ where
             label_content,
             renderer.default_font(),
         );
-
-        if self.inset_icon_start.is_some() || self.inset_icon_end.is_some() {
-            let track_height = self.size.track_height;
-            let active = self
-                .active_main_range(len, handle_width, handle_center)
-                .valid();
-            if self.inset_icon_start.is_some() {
-                let center = track_height / 2.0;
-                state.icon_start_visibility_spring.set_target(
-                    active.is_some_and(|active| active.contains(&center)) as u32 as f32,
-                    now,
-                );
-            }
-            if self.inset_icon_end.is_some() {
-                let center = len - track_height / 2.0;
-                state.icon_end_visibility_spring.set_target(
-                    active.is_some_and(|active| active.contains(&center)) as u32 as f32,
-                    now,
-                );
-            }
-        }
 
         let drag_is_chasing = continuous_drag
             && state.is_dragging
@@ -1170,52 +1139,39 @@ where
             self.continuous_tick_count,
         );
 
-        if self.inset_icon_start.is_some() || self.inset_icon_end.is_some() {
-            let icon_size = inset_icon_size(track_height);
-            let icon_color = |active: bool| -> Color {
-                match (active, enabled) {
-                    (true, true) => style.icon_active,
-                    (false, true) => style.icon_inactive,
-                    (_, false) => style.icon_disabled,
-                }
+        let icon_size = inset_icon_size(track_height);
+        let inset = (track_height / 2.0).max(icon_size / 2.0);
+        for (icon, from_start) in [
+            (&self.inset_icon_start, true),
+            (&self.inset_icon_end, false),
+        ] {
+            let Some(icon) = icon else { continue };
+            let Some(center) = inset_icon_center(
+                len,
+                inset,
+                icon_size,
+                handle_center,
+                handle_width,
+                from_start,
+            ) else {
+                continue;
             };
-
-            // The icons are pinned to the track ends; the handle is free to
-            // ride over them.
-            if let Some(icon) = &self.inset_icon_start {
-                let center = track_height / 2.0;
-                draw_inset_icon(
-                    renderer,
-                    self.axis,
-                    bounds,
-                    cross_center,
-                    center,
-                    icon_size,
-                    &icon.on_active,
-                    &icon.on_inactive,
-                    icon_color(true),
-                    icon_color(false),
-                    state.icon_start_visibility_spring.value(),
-                    viewport,
-                );
-            }
-            if let Some(icon) = &self.inset_icon_end {
-                let center = len - track_height / 2.0;
-                draw_inset_icon(
-                    renderer,
-                    self.axis,
-                    bounds,
-                    cross_center,
-                    center,
-                    icon_size,
-                    &icon.on_active,
-                    &icon.on_inactive,
-                    icon_color(true),
-                    icon_color(false),
-                    state.icon_end_visibility_spring.value(),
-                    viewport,
-                );
-            }
+            let (glyph, color) = if active.contains(&center) {
+                (&icon.on_active, style.icon_active)
+            } else {
+                (&icon.on_inactive, style.icon_inactive)
+            };
+            draw_inset_icon(
+                renderer,
+                self.axis,
+                bounds,
+                cross_center,
+                center,
+                icon_size,
+                glyph,
+                if enabled { color } else { style.icon_disabled },
+                viewport,
+            );
         }
 
         let handle = handle_rect(
@@ -1556,6 +1512,25 @@ fn focus_ring_size(handle_height: f32) -> f32 {
 
 fn inset_icon_size(track_height: f32) -> f32 {
     (track_height / 2.0).clamp(16.0, 24.0)
+}
+
+fn inset_icon_center(
+    len: f32,
+    inset: f32,
+    size: f32,
+    handle: f32,
+    width: f32,
+    from_start: bool,
+) -> Option<f32> {
+    // Work from the preferred end so both ends use the same snap threshold.
+    let distance = if from_start { handle } else { len - handle };
+    let clearance = width / 2.0 + HANDLE_GAP + size / 2.0;
+    let center = if inset <= distance - clearance {
+        inset
+    } else {
+        (distance + clearance).max(inset)
+    };
+    (center + size / 2.0 <= len).then_some(if from_start { center } else { len - center })
 }
 
 fn label_anchor(axis: Axis, handle_rect: &Rectangle) -> Point {
@@ -2056,11 +2031,8 @@ fn draw_inset_icon<R>(
     cross_center: f32,
     main: f32,
     size: f32,
-    on_active: &Icon<'_>,
-    on_inactive: &Icon<'_>,
-    active_color: Color,
-    inactive_color: Color,
-    visibility: f32,
+    icon: &Icon<'_>,
+    color: Color,
     viewport: &iced::Rectangle,
 ) where
     R: iced::advanced::text::Renderer
@@ -2075,7 +2047,7 @@ fn draw_inset_icon<R>(
         cross_center - size / 2.0..=cross_center + size / 2.0,
     );
 
-    let crossfade = |renderer: &mut R, icon: &Icon<'_>, color: Color, alpha: f32| match icon {
+    match icon {
         Icon::Text { text, font } => {
             let font = font
                 .map(R::Font::from)
@@ -2094,24 +2066,14 @@ fn draw_inset_icon<R>(
                     wrapping: text::Wrapping::Word,
                 },
                 rect.center(),
-                Color {
-                    a: color.a * alpha,
-                    ..color
-                },
+                color,
                 *viewport,
             );
         }
         Icon::Svg(handle) => {
-            renderer.draw_svg(
-                Svg::new(handle.clone()).color(color).opacity(alpha),
-                rect,
-                *viewport,
-            );
+            renderer.draw_svg(Svg::new(handle.clone()).color(color), rect, *viewport);
         }
-    };
-
-    crossfade(renderer, on_inactive, inactive_color, 1.0 - visibility);
-    crossfade(renderer, on_active, active_color, visibility);
+    }
 }
 
 pub(crate) struct ValueLabel {
@@ -2447,45 +2409,24 @@ mod tests {
     }
 
     #[test]
-    fn inset_icons_stay_at_the_track_ends() {
-        let len = 200.0;
-        let track_height = 24.0;
-
-        let icon_start = track_height / 2.0;
-        let icon_end = len - track_height / 2.0;
-        assert_eq!(icon_start, 12.0);
-        assert_eq!(icon_end, 188.0);
-
-        let at_start = center_at(len, HANDLE_WIDTH_IDLE, 0.0);
-        let active = Segment::new(
-            0.0,
-            at_start - HANDLE_WIDTH_IDLE / 2.0 - HANDLE_GAP,
-            true,
-            false,
-        );
-        assert!(
-            !active
-                .valid()
-                .is_some_and(|active| active.contains(&icon_start))
-        );
-
-        let slightly_above = center_at(len, HANDLE_WIDTH_IDLE, 0.1);
-        let active = Segment::new(
-            0.0,
-            slightly_above - HANDLE_WIDTH_IDLE / 2.0 - HANDLE_GAP,
-            true,
-            false,
-        );
-        assert!(
-            active
-                .valid()
-                .is_some_and(|active| active.contains(&icon_start))
-        );
-        assert!(
-            !active
-                .valid()
-                .is_some_and(|active| active.contains(&icon_end))
-        );
+    fn inset_icons_snap_clear_of_the_handle_at_either_end() {
+        let clearance = 2.0 + HANDLE_GAP + 8.0;
+        for distance in [12.0 + clearance, 11.0 + clearance] {
+            let expected = if distance == 12.0 + clearance {
+                12.0
+            } else {
+                distance + clearance
+            };
+            assert_eq!(
+                inset_icon_center(200.0, 12.0, 16.0, distance, 4.0, true),
+                Some(expected)
+            );
+            assert_eq!(
+                inset_icon_center(200.0, 12.0, 16.0, 200.0 - distance, 4.0, false),
+                Some(200.0 - expected)
+            );
+        }
+        assert_eq!(inset_icon_center(24.0, 12.0, 16.0, 12.0, 4.0, true), None);
     }
 
     #[test]

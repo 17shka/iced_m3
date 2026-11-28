@@ -56,7 +56,7 @@ use crate::{
     widget::{
         internal::navigation_common::{
             badge_children, build_badge, colors_for, diff_badge, draw_icon, draw_indicator,
-            draw_label, handle_press, icon_paragraph, update_springs,
+            draw_label, handle_press, icon_paragraph, sync_springs, update_springs,
         },
         tooltip,
     },
@@ -249,6 +249,14 @@ where
 
     fn diff(&self, tree: &mut Tree) {
         diff_badge(tree, &self.badge);
+
+        sync_springs(
+            &mut tree.state.downcast_mut::<State>().common,
+            self.active,
+            &self.style,
+            self.active_transition_spring,
+            self.color_spring,
+        );
     }
 
     fn layout(

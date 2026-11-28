@@ -25,7 +25,7 @@ const INDICATOR_LARGE_HEIGHT: f32 = 40.0;
 
 pub use crate::widget::internal::navigation_common::NavigationItemContent as Content;
 pub use crate::widget::internal::navigation_common::NavigationItemStyle as Style;
-pub use crate::widget::internal::navigation_common::{Colors, State};
+pub use crate::widget::internal::navigation_common::{Colors, State as CommonState};
 use crate::{
     animation::motion::{self, Spring, default_effects, fast_effects},
     widget::{
@@ -33,7 +33,7 @@ use crate::{
         internal::{
             navigation_common::{
                 badge_children, build_badge, diff_badge, draw_icon, draw_indicator, draw_label,
-                handle_press, paragraph, update_springs,
+                handle_press, paragraph, sync_springs, update_springs,
             },
             text::CachedParagraph,
         },
@@ -69,6 +69,27 @@ where
     label_paragraph: CachedParagraph<Renderer::Font, Renderer::Paragraph>,
     icon_paragraph: CachedParagraph<Renderer::Font, Renderer::Paragraph>,
     badge: Option<Element<'a, Message, Theme, Renderer>>,
+}
+
+pub struct State {
+    common: CommonState,
+    /// The active state the springs were last synchronized with.
+    active: bool,
+}
+
+impl State {
+    fn new(
+        active: bool,
+        colors: Colors,
+        active_spring: Option<Spring>,
+        color_spring: Option<Spring>,
+        now: Instant,
+    ) -> Self {
+        Self {
+            common: CommonState::new(active, colors, active_spring, color_spring, now),
+            active,
+        }
+    }
 }
 
 impl<'a, Message, Theme, Renderer> Item<'a, Message, Theme, Renderer>
@@ -187,6 +208,22 @@ where
 
     fn diff(&self, tree: &mut Tree) {
         diff_badge(tree, &self.badge);
+
+        // The items are rebuilt on every layout, so a `diff` can land on a tree
+        // whose state was just created for these items. Re-targeting the springs
+        // on that first pass restarts a transition that is already running.
+        let state = tree.state.downcast_mut::<State>();
+
+        if state.active != self.active {
+            sync_springs(
+                &mut state.common,
+                self.active,
+                &self.style,
+                self.active_transition_spring,
+                self.color_spring,
+            );
+            state.active = self.active;
+        }
     }
 
     fn layout(
@@ -354,11 +391,11 @@ where
         draw_indicator(
             renderer,
             indicator_bounds,
-            state.active_transition_spring.value(),
+            state.common.active_transition_spring.value(),
             self.style.container_color,
         );
 
-        let colors = state.color_spring.value();
+        let colors = state.common.color_spring.value();
         draw_icon(
             renderer,
             self.icon_paragraph.as_ref(),
@@ -383,7 +420,7 @@ where
             );
         }
 
-        state.ripple.draw(
+        state.common.ripple.draw(
             renderer,
             indicator_bounds,
             Radius::from(f32::MAX),
@@ -411,7 +448,7 @@ where
 
         handle_press(
             event,
-            state,
+            &mut state.common,
             indicator_bounds,
             indicator_bounds,
             cursor,
@@ -420,7 +457,7 @@ where
         );
         update_springs(
             event,
-            state,
+            &mut state.common,
             self.active,
             &self.style,
             self.active_transition_spring,

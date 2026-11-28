@@ -361,3 +361,24 @@ pub fn update_springs<Message>(
     state.active_transition_spring.step(now);
     state.color_spring.step(now);
 }
+
+pub fn sync_springs(
+    state: &mut State,
+    active: bool,
+    style: &NavigationItemStyle,
+    active_spring: Option<Spring>,
+    color_spring: Option<Spring>,
+) {
+    state
+        .active_transition_spring
+        .set_model_if_some(active_spring);
+    state.color_spring.set_model_if_some(color_spring);
+
+    let now = Instant::now();
+    state
+        .color_spring
+        .set_target(colors_for(active, style), now);
+    state
+        .active_transition_spring
+        .set_target(active as usize as f32, now);
+}
