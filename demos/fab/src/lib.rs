@@ -47,21 +47,16 @@ impl Page {
         column![
             section_header("FAB sizes", theme),
             row![
-                fab(
-                    fab::Style::fab_tonal(theme, Accent::Secondary),
-                    fab::Content::Reguar {
-                        icon: add_icon.clone()
-                    },
-                    Message::Noop,
+                tooltip(
+                    tooltip::Style::new(theme),
+                    fab(
+                        fab::Style::fab_tonal(theme, Accent::Secondary),
+                        fab::Content::regular(add_icon.clone()),
+                        Message::Noop,
+                    ),
                 )
-                .size(fab::Size::Regular)
-                .tooltip(
-                    "Add",
-                    fab::Tooltip {
-                        style: tooltip::Style::new(theme),
-                        position: tooltip::Position::Right,
-                    },
-                ),
+                .label("Add")
+                .position(tooltip::Position::Right),
                 fab(
                     fab::Style::fab_tonal(theme, Accent::Secondary),
                     fab::Content::Reguar {

@@ -8,7 +8,6 @@ use crate::{
     widget::{
         button::{self, CornerStyle},
         hybrid_icon::Icon,
-        tooltip,
     },
 };
 
@@ -100,12 +99,6 @@ impl Size {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tooltip {
-    pub style: tooltip::Style,
-    pub position: tooltip::Position,
-}
-
 #[derive(Clone)]
 pub enum Content<'a> {
     Reguar {
@@ -161,8 +154,6 @@ where
     pub label_font: Option<Font>,
     pub label_size_scale: f32,
     pub on_press: Message,
-    /// Optional tooltip shown when the FAB is hovered.
-    pub tooltip: Option<(text::Fragment<'a>, Tooltip)>,
 }
 
 impl<'a, Message> Fab<'a, Message>
@@ -179,7 +170,6 @@ where
             label_font: None,
             label_size_scale: 1.0,
             on_press,
-            tooltip: None,
         }
     }
 
@@ -211,13 +201,6 @@ where
         self
     }
 
-    /// Shows a tooltip with `label` when the [`Fab`] is hovered.
-    #[must_use]
-    pub fn tooltip(mut self, label: impl IntoFragment<'a>, config: Tooltip) -> Self {
-        self.tooltip = Some((label.into_fragment(), config));
-        self
-    }
-
     pub fn set_label_size_scale(&mut self, scale: f32) {
         self.label_size_scale = scale;
     }
@@ -233,7 +216,6 @@ impl<'a, Message: 'a + Clone> Clone for Fab<'a, Message> {
             label_font: self.label_font,
             label_size_scale: self.label_size_scale,
             on_press: self.on_press.clone(),
-            tooltip: self.tooltip.clone(),
         }
     }
 }
@@ -259,15 +241,6 @@ where
             ))
             .elevation(Elevation::Level3);
 
-        let button: Element<'a, Message, Theme, Renderer> = button.on_press(value.on_press).into();
-
-        if let Some((label, config)) = value.tooltip {
-            crate::widget::tooltip(config.style, button)
-                .label(label)
-                .position(config.position)
-                .into()
-        } else {
-            button
-        }
+        button.on_press(value.on_press).into()
     }
 }

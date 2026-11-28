@@ -321,11 +321,7 @@ where
 
                 let mut children = vec![icon_node, label_node];
                 if let Some(node) = badge_node {
-                    let position = Point::new(
-                        icon_position.x,
-                        icon_position.y + icon_bounds.height - node.bounds().height,
-                    );
-                    children.push(node.move_to(position))
+                    children.push(node.move_to(icon_position));
                 }
 
                 Node::with_children(indicator_bounds, children)
@@ -350,11 +346,7 @@ where
 
                 let mut children = vec![indicator_node, icon_node, label_node];
                 if let Some(node) = badge_node {
-                    let position = Point::new(
-                        icon_position.x,
-                        icon_position.y + icon_bounds.height - node.bounds().height,
-                    );
-                    children.push(node.move_to(position))
+                    children.push(node.move_to(icon_position));
                 }
 
                 Node::with_children(parent_bounds, children)
