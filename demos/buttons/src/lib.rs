@@ -71,7 +71,7 @@ impl Page {
             ]
             .spacing(8),
             section_header("Outlined buttons", theme),
-            row![btn(button::Style::outlined(theme), "Outlined"),].spacing(8),
+            btn(button::Style::outlined(theme), "Outlined"),
             section_header("Text buttons", theme),
             row![
                 btn(button::Style::text(theme, Accent::Primary), "Primary"),

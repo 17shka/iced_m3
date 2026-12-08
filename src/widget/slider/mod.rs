@@ -350,23 +350,19 @@ fn animate_handle_spring<Message>(
 }
 
 fn set_handle_target(spring: &mut SpringValue<f32>, target: f32, now: Instant) {
-    let target = target.clamp(0.0, 1.0);
-    if target <= 0.0 || target >= 1.0 {
-        spring.reset(target, now);
-    } else {
-        spring.set_target(target, now);
-    }
+    spring.set_target(target.clamp(0.0, 1.0), now);
 }
 
 /// Settles a handle spring onto `target` after a drag release, nudging it with
 /// a small impulse so a fast flick ends with a slight wobble. Only the drawn
 /// position moves: the value is already final at this point.
 fn settle_handle_spring(spring: &mut SpringValue<f32>, target: f32, now: Instant) {
-    if target <= 0.0 || target >= 1.0 {
-        spring.reset(target.clamp(0.0, 1.0), now);
-    } else if spring.to != target {
+    let target = target.clamp(0.0, 1.0);
+    if spring.to != target {
         spring.set_target(target, now);
-        spring.spring.velocity = DRAG_RELEASE_IMPULSE;
+        if target > 0.0 && target < 1.0 {
+            spring.spring.velocity = DRAG_RELEASE_IMPULSE;
+        }
     }
 }
 
@@ -2167,8 +2163,8 @@ where
         _layout: layout::Layout<'_>,
         _cursor: mouse::Cursor,
     ) {
-        // Clip the overlay to the visible viewport so the state layer and
-        // label do not linger once the slider is scrolled out of view.
+        // Clip interaction visuals to the visible viewport so they do not
+        // linger once the slider is scrolled out of view.
         renderer.with_layer(self.clip, |renderer| {
             for layer in self.ripples.iter().flatten() {
                 layer.ripple.draw(
@@ -2193,45 +2189,48 @@ where
                     Color::TRANSPARENT,
                 );
             }
-
-            if let Some(label) = &self.label {
-                let pill = label.pill_rect();
-
-                renderer.fill_quad(
-                    Quad {
-                        bounds: pill,
-                        border: Border::default().rounded(Radius::from(f32::MAX)),
-                        ..Quad::default()
-                    },
-                    label.background,
-                );
-
-                let text_alpha = ((label.scale - LABEL_TEXT_FADE_START)
-                    / (1.0 - LABEL_TEXT_FADE_START))
-                    .clamp(0.0, 1.0);
-                if text_alpha > 0.0 {
-                    renderer.fill_text(
-                        Text {
-                            font: renderer.default_font(),
-                            line_height: text::LineHeight::default(),
-                            content: label.content.clone(),
-                            bounds: pill.size(),
-                            size: LABEL_TEXT_SIZE.into(),
-                            align_x: text::Alignment::Center,
-                            align_y: alignment::Vertical::Center,
-                            shaping: text::Shaping::Advanced,
-                            wrapping: text::Wrapping::Word,
-                        },
-                        pill.center(),
-                        Color {
-                            a: label.text_color.a * text_alpha,
-                            ..label.text_color
-                        },
-                        self.clip,
-                    );
-                }
-            }
         });
+
+        // Let the value bubble extend beyond the scrollable's viewport. The
+        // renderer still clips it to the window, while clipping it here would
+        // cut it off when the handle is near a viewport edge.
+        if let Some(label) = &self.label {
+            let pill = label.pill_rect();
+
+            renderer.fill_quad(
+                Quad {
+                    bounds: pill,
+                    border: Border::default().rounded(Radius::from(f32::MAX)),
+                    ..Quad::default()
+                },
+                label.background,
+            );
+
+            let text_alpha = ((label.scale - LABEL_TEXT_FADE_START)
+                / (1.0 - LABEL_TEXT_FADE_START))
+                .clamp(0.0, 1.0);
+            if text_alpha > 0.0 {
+                renderer.fill_text(
+                    Text {
+                        font: renderer.default_font(),
+                        line_height: text::LineHeight::default(),
+                        content: label.content.clone(),
+                        bounds: pill.size(),
+                        size: LABEL_TEXT_SIZE.into(),
+                        align_x: text::Alignment::Center,
+                        align_y: alignment::Vertical::Center,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: text::Wrapping::Word,
+                    },
+                    pill.center(),
+                    Color {
+                        a: label.text_color.a * text_alpha,
+                        ..label.text_color
+                    },
+                    pill,
+                );
+            }
+        }
     }
 }
 
@@ -2453,11 +2452,12 @@ mod tests {
         assert_eq!(spring.spring.velocity, DRAG_RELEASE_IMPULSE);
         assert!(!spring.is_at_rest());
 
-        // Endpoints stop immediately without carrying spring velocity.
+        // Endpoints animate like any other value, but without carrying spring
+        // velocity (the edge clamp zeroes it in `step_handle_spring`).
         settle_handle_spring(&mut spring, 1.0, now);
-        assert_eq!(spring.value(), 1.0);
+        assert_eq!(spring.to, 1.0);
         assert_eq!(spring.spring.velocity, 0.0);
-        assert!(spring.is_at_rest());
+        assert!(!spring.is_at_rest());
     }
 
     #[test]

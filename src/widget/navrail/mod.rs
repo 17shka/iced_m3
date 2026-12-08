@@ -159,19 +159,10 @@ impl Style {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Labels<'a> {
-    pub expand_menu: text::Fragment<'a>,
-    pub collapse_menu: text::Fragment<'a>,
-}
-
-impl Default for Labels<'_> {
-    fn default() -> Self {
-        Self {
-            expand_menu: "Expand menu".into(),
-            collapse_menu: "Collapse menu".into(),
-        }
-    }
+    pub expand_menu: Option<text::Fragment<'a>>,
+    pub collapse_menu: Option<text::Fragment<'a>>,
 }
 
 pub struct NavRail<'a, Message, Theme, Renderer>
@@ -200,7 +191,6 @@ where
     fab_visible: bool,
     scrollbar_color: Option<Color>,
     labels: Labels<'a>,
-    tooltips_enabled: bool,
 
     menu_button: Option<Element<'a, Message, Theme, Renderer>>,
     fab_element: Option<Element<'a, Message, Theme, Renderer>>,
@@ -237,7 +227,6 @@ where
             fab_visible: true,
             scrollbar_color: None,
             labels: Labels::default(),
-            tooltips_enabled: false,
             menu_button: None,
             fab_element: None,
             item_elements: Vec::new(),
@@ -383,12 +372,6 @@ where
     crate::macros::maybe_assign!(expand_spring_maybe, expand_spring, Option<Spring>);
 
     #[must_use]
-    pub fn tooltips_enabled(mut self, enabled: bool) -> Self {
-        self.tooltips_enabled = enabled;
-        self
-    }
-
-    #[must_use]
     pub fn labels(mut self, labels: Labels<'a>) -> Self {
         self.labels = labels;
         self
@@ -396,13 +379,13 @@ where
 
     #[must_use]
     pub fn expand_menu_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.expand_menu = label.into_fragment();
+        self.labels.expand_menu = Some(label.into_fragment());
         self
     }
 
     #[must_use]
     pub fn collapse_menu_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.collapse_menu = label.into_fragment();
+        self.labels.collapse_menu = Some(label.into_fragment());
         self
     }
 
@@ -720,14 +703,12 @@ where
                 if !inner_scrollable_tree.children.is_empty() {
                     let column_tree = &mut inner_scrollable_tree.children[0];
                     for item_tree in column_tree.children.iter_mut() {
-                        let item_state = if self.tooltips_enabled
-                            && !self.mode.is_expanded()
-                            && self.hide_labels_when_collapsed
-                        {
-                            item_tree.children.first_mut().map(|inner| &mut inner.state)
-                        } else {
-                            Some(&mut item_tree.state)
-                        };
+                        let item_state =
+                            if !self.mode.is_expanded() && self.hide_labels_when_collapsed {
+                                item_tree.children.first_mut().map(|inner| &mut inner.state)
+                            } else {
+                                Some(&mut item_tree.state)
+                            };
 
                         if let Some(item_state) = item_state {
                             item_state.downcast_mut::<ItemState>().expansion = expansion;
@@ -1119,13 +1100,12 @@ where
                 value.labels.expand_menu.clone()
             };
 
-            if value.tooltips_enabled {
-                widget::tooltip(value.style.tooltip_style, button)
+            match label {
+                Some(label) => widget::tooltip(value.style.tooltip_style, button)
                     .label(label)
                     .position(tooltip::Position::Above)
-                    .into()
-            } else {
-                button
+                    .into(),
+                None => button,
             }
         });
 
@@ -1145,13 +1125,12 @@ where
                     .into();
 
             // The label is hidden while collapsed, so surface it as a tooltip.
-            if value.tooltips_enabled {
-                widget::tooltip(value.style.tooltip_style, button)
-                    .label_maybe(tooltip_label)
+            match tooltip_label {
+                Some(label) => widget::tooltip(value.style.tooltip_style, button)
+                    .label(label)
                     .position(tooltip::Position::Right)
-                    .into()
-            } else {
-                button
+                    .into(),
+                None => button,
             }
         });
 
@@ -1177,7 +1156,7 @@ where
                 .color_spring_maybe(value.item_color_spring)
                 .into();
 
-                if value.tooltips_enabled && !expanded && value.hide_labels_when_collapsed {
+                if !expanded && value.hide_labels_when_collapsed {
                     widget::tooltip(value.style.tooltip_style, element)
                         .label(content.label.clone())
                         .position(tooltip::Position::Right)

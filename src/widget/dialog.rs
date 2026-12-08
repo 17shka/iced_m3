@@ -70,17 +70,9 @@ impl Style {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Labels<'a> {
-    pub close: text::Fragment<'a>,
-}
-
-impl Default for Labels<'_> {
-    fn default() -> Self {
-        Self {
-            close: "Close".into(),
-        }
-    }
+    pub close: Option<text::Fragment<'a>>,
 }
 
 pub struct Dialog<'a, Message> {
@@ -97,7 +89,6 @@ pub struct Dialog<'a, Message> {
     close: Option<Message>,
     fullscreen: bool,
     labels: Labels<'a>,
-    tooltips_enabled: bool,
 }
 
 impl<'a, Message> Dialog<'a, Message> {
@@ -121,7 +112,6 @@ impl<'a, Message> Dialog<'a, Message> {
             close: None,
             fullscreen: false,
             labels: Labels::default(),
-            tooltips_enabled: false,
         }
     }
 
@@ -203,13 +193,7 @@ impl<'a, Message> Dialog<'a, Message> {
 
     #[must_use]
     pub fn close_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.close = label.into_fragment();
-        self
-    }
-
-    #[must_use]
-    pub fn tooltips_enabled(mut self, enabled: bool) -> Self {
-        self.tooltips_enabled = enabled;
+        self.labels.close = Some(label.into_fragment());
         self
     }
 }
@@ -233,7 +217,6 @@ where
             close,
             fullscreen,
             labels,
-            tooltips_enabled,
         } = value;
 
         let Style {
@@ -296,12 +279,11 @@ where
             }
             header_items.push(space().width(Length::Fill).into());
             if let Some(close_button) = close_button {
-                let close_button: Element<'a, Message> = if tooltips_enabled {
-                    crate::widget::tooltip(tooltip_style, close_button)
-                        .label(labels.close)
-                        .into()
-                } else {
-                    close_button.into()
+                let close_button: Element<'a, Message> = match labels.close {
+                    Some(close_label) => crate::widget::tooltip(tooltip_style, close_button)
+                        .label(close_label)
+                        .into(),
+                    None => close_button.into(),
                 };
 
                 header_items.push(close_button);

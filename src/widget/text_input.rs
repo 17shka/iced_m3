@@ -43,25 +43,13 @@ use crate::theme::ColorScheme;
 use crate::widget::internal::focus::Focus;
 use crate::widget::{common_icons, menu, tooltip};
 use iced_widget::text::IntoFragment;
-use std::borrow::Cow;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Labels<'a> {
-    pub clear: text::Fragment<'a>,
-    pub show_password: text::Fragment<'a>,
-    pub hide_password: text::Fragment<'a>,
+    pub clear: Option<text::Fragment<'a>>,
+    pub show_password: Option<text::Fragment<'a>>,
+    pub hide_password: Option<text::Fragment<'a>>,
     pub actions: ActionLabels<'a>,
-}
-
-impl Default for Labels<'_> {
-    fn default() -> Self {
-        Self {
-            clear: "Clear".into(),
-            show_password: Cow::Borrowed("Show password"),
-            hide_password: Cow::Borrowed("Hide password"),
-            actions: ActionLabels::default(),
-        }
-    }
 }
 
 pub struct TextInput<'a, Message, Theme = iced_widget::Theme, Renderer = iced_widget::Renderer>
@@ -91,7 +79,6 @@ where
     background_color: Option<Color>,
     error: bool,
     clearable: bool,
-    tooltips_enabled: bool,
     tooltip_style: tooltip::Style,
     icon_tooltip: Option<text::Fragment<'a>>,
     labels: Labels<'a>,
@@ -282,7 +269,6 @@ where
             background_color: None,
             error: false,
             clearable: false,
-            tooltips_enabled: false,
             tooltip_style: tooltip::Style::new(theme),
             icon_tooltip: None,
             labels: Labels::default(),
@@ -300,13 +286,6 @@ where
     /// [`on_input`](Self::on_input) callback and its value is not empty.
     pub fn clearable(mut self, clearable: bool) -> Self {
         self.clearable = clearable;
-        self
-    }
-
-    /// Enables tooltips for the secure and clear buttons.
-    #[must_use]
-    pub fn tooltips_enabled(mut self, enabled: bool) -> Self {
-        self.tooltips_enabled = enabled;
         self
     }
 
@@ -330,21 +309,23 @@ where
         self
     }
 
+    /// Sets the label shown in a tooltip when the clear button is hovered.
     #[must_use]
     pub fn clear_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.clear = label.into_fragment();
+        self.labels.clear = Some(label.into_fragment());
         self
     }
 
+    /// Sets the label shown in a tooltip when the secure toggle is hovered.
     #[must_use]
     pub fn show_password_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.show_password = label.into_fragment();
+        self.labels.show_password = Some(label.into_fragment());
         self
     }
 
     #[must_use]
     pub fn hide_password_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.hide_password = label.into_fragment();
+        self.labels.hide_password = Some(label.into_fragment());
         self
     }
 
@@ -505,6 +486,16 @@ where
 
     fn show_clear(&self, value: &Value) -> bool {
         self.clearable && self.on_input.is_some() && !value.is_empty()
+    }
+
+    /// The tooltip label for the secure toggle, if one is configured for the
+    /// current visibility state.
+    fn eye_label(&self) -> Option<text::Fragment<'a>> {
+        if self.is_secure {
+            self.labels.show_password.clone()
+        } else {
+            self.labels.hide_password.clone()
+        }
     }
 
     fn clear_bounds(&self, layout: Layout<'_>) -> Option<Rectangle> {
@@ -1202,7 +1193,7 @@ where
                 event,
                 cursor,
                 self.eye_bounds(layout),
-                self.tooltips_enabled && self.on_toggle_secure.is_some(),
+                self.on_toggle_secure.is_some() && self.eye_label().is_some(),
                 tooltip::DEFAULT_DELAY,
                 shell,
             );
@@ -1210,7 +1201,7 @@ where
                 event,
                 cursor,
                 self.clear_bounds(layout),
-                self.tooltips_enabled && self.show_clear(&self.value),
+                self.show_clear(&self.value) && self.labels.clear.is_some(),
                 tooltip::DEFAULT_DELAY,
                 shell,
             );
@@ -2067,16 +2058,10 @@ where
             |rect: Rectangle| Rectangle::new(rect.position() + translation, rect.size());
 
         // The eye button is icon-only, so spell out what it does.
-        if self.tooltips_enabled
-            && state.eye_hover.is_open()
+        if state.eye_hover.is_open()
             && let Some(bounds) = self.eye_bounds(layout)
+            && let Some(label) = self.eye_label()
         {
-            let label = if self.is_secure {
-                self.labels.show_password.clone()
-            } else {
-                self.labels.hide_password.clone()
-            };
-
             return Some(tooltip::label_overlay(
                 translate(bounds),
                 label,
@@ -2089,12 +2074,10 @@ where
             ));
         }
 
-        if self.tooltips_enabled
-            && state.clear_hover.is_open()
+        if state.clear_hover.is_open()
             && let Some(bounds) = self.clear_bounds(layout)
+            && let Some(label) = self.labels.clear.clone()
         {
-            let label = self.labels.clear.clone();
-
             return Some(tooltip::label_overlay(
                 translate(bounds),
                 label,

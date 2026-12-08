@@ -181,8 +181,8 @@ impl Interpolable for Color {
 impl Interpolable for Point {
     fn interpolate(self, other: Self, t: f32) -> Self {
         Self::new(
-            (self.x * (1.0 - t) + other.x * t).round(),
-            (self.y * (1.0 - t) + other.y * t).round(),
+            self.x * (1.0 - t) + other.x * t,
+            self.y * (1.0 - t) + other.y * t,
         )
     }
 }

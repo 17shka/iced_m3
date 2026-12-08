@@ -149,8 +149,8 @@ impl Style {
 #[derive(Debug, Clone)]
 pub struct Labels<'a> {
     pub search: text::Fragment<'a>,
-    pub clear: text::Fragment<'a>,
-    pub clear_search: text::Fragment<'a>,
+    pub clear: Option<text::Fragment<'a>>,
+    pub clear_search: Option<text::Fragment<'a>>,
     pub actions: ActionLabels<'a>,
 }
 
@@ -158,8 +158,8 @@ impl Default for Labels<'_> {
     fn default() -> Self {
         Self {
             search: "Search".into(),
-            clear: "Clear selection".into(),
-            clear_search: "Clear search".into(),
+            clear: None,
+            clear_search: None,
             actions: ActionLabels::default(),
         }
     }
@@ -190,7 +190,6 @@ where
     max_menu_height: f32,
     font: Option<Font>,
     labels: Labels<'a>,
-    tooltips_enabled: bool,
 }
 
 /// A single entry of a [`Select`]: either a selectable option or a separator.
@@ -324,7 +323,6 @@ where
             max_menu_height: constants::DEFAULT_MAX_MENU_HEIGHT.0,
             font: None,
             labels: Labels::default(),
-            tooltips_enabled: false,
         }
     }
 
@@ -348,13 +346,13 @@ where
 
     #[must_use]
     pub fn clear_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.clear = label.into_fragment();
+        self.labels.clear = Some(label.into_fragment());
         self
     }
 
     #[must_use]
     pub fn clear_search_label(mut self, label: impl IntoFragment<'a>) -> Self {
-        self.labels.clear_search = label.into_fragment();
+        self.labels.clear_search = Some(label.into_fragment());
         self
     }
 
@@ -451,12 +449,6 @@ where
     #[must_use]
     pub fn tooltip_style(mut self, style: tooltip::Style) -> Self {
         self.tooltip_style = style;
-        self
-    }
-
-    #[must_use]
-    pub fn tooltips_enabled(mut self, enabled: bool) -> Self {
-        self.tooltips_enabled = enabled;
         self
     }
 
@@ -893,7 +885,7 @@ where
         // Both field tooltips (the clear button and the truncated value) share the field's hover
         // delay. They are suppressed while the menu is open. The cross is a target of its own, so
         // hovering it always waits for the delay instead of reusing the timer of the field body.
-        let tooltip_target = if self.tooltips_enabled && is_clear_hovered {
+        let tooltip_target = if self.labels.clear.is_some() && is_clear_hovered {
             Self::clear_bounds(bounds)
         } else {
             bounds
@@ -970,7 +962,9 @@ where
 
         let tooltip = if menu_open || !state.field_tooltip.is_open() {
             None
-        } else if self.tooltips_enabled && state.clear_hovered {
+        } else if state.clear_hovered
+            && let Some(clear) = self.labels.clear.clone()
+        {
             // The clear button is icon-only, so spell out what it does.
             let center = Self::clear_center(anchor_bounds);
             let size = constants::CLEAR_ICON_SIZE.0;
@@ -981,7 +975,7 @@ where
 
             Some(tooltip::label_overlay(
                 anchor,
-                self.labels.clear.clone(),
+                clear,
                 Some(font),
                 self.tooltip_style,
                 tooltip::Position::Above,
@@ -1058,7 +1052,6 @@ where
                 max_menu_height: self.max_menu_height,
                 font: self.font,
                 labels: self.labels.clone(),
-                tooltips_enabled: self.tooltips_enabled,
             };
 
             // The menu's tooltip is a sibling of the surface and not one of its nested overlays:
@@ -1322,7 +1315,6 @@ struct Overlay<'a, T, Message> {
     max_menu_height: f32,
     font: Option<Font>,
     labels: Labels<'a>,
-    tooltips_enabled: bool,
 }
 
 /// A tooltip the open menu wants to show, described so `Select::overlay` can draw it outside the
@@ -1575,7 +1567,7 @@ impl<T, Message> Overlay<'_, T, Message> {
     where
         Renderer: text::Renderer<Font = Font>,
     {
-        if self.state.search_clear_hovered && self.tooltips_enabled {
+        if self.state.search_clear_hovered && self.labels.clear_search.is_some() {
             return self.search_clear_bounds(bounds);
         }
 
@@ -1618,13 +1610,13 @@ impl<T, Message> Overlay<'_, T, Message> {
         let bounds = self.state.geometry?.rect;
 
         // The search field's clear button is icon-only, so spell out what it does.
-        if self.tooltips_enabled
-            && self.state.search_clear_hovered
+        if self.state.search_clear_hovered
+            && let Some(clear_label) = self.labels.clear_search.clone()
             && let Some(clear) = self.search_clear_bounds(bounds)
         {
             return Some(MenuTooltip {
                 anchor: clear,
-                label: self.labels.clear_search.to_string(),
+                label: clear_label.to_string(),
                 position: tooltip::Position::Above,
                 max_width: tooltip::DEFAULT_MAX_WIDTH,
             });
