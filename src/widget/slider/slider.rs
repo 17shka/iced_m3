@@ -673,14 +673,16 @@ where
             state.position_spring_at_rest(active_at_entry),
             state.common.label_scale_spring.to > 0.5,
         );
+        let keyboard_badge = state.common.keyboard_badge_visible(now);
         let label_visible_at_entry = !matches!(self.value_indicator, ValueIndicator::None)
             && enabled
             && (state.drag.is_some()
                 || cursor_over_active_at_entry
                 || state.common.keyboard_focus
+                || keyboard_badge
                 || label_following_at_entry);
 
-        if state.drag.is_none() && cursor.is_over(bounds) {
+        if state.drag.is_none() && !state.common.is_focused && cursor.is_over(bounds) {
             let lower_hit = self.enabled_of(Thumb::Lower) && cursor.is_over(lower_circle);
             let upper_hit = self.enabled_of(Thumb::Upper) && cursor.is_over(upper_circle);
 
@@ -729,7 +731,7 @@ where
         let drag_is_chasing = state.drag.is_some_and(|(_, target)| {
             target.is_some_and(|target| (target - state.drag_display).abs() > 0.001)
         });
-        if state.is_animating() || drag_is_chasing {
+        if state.is_animating() || drag_is_chasing || keyboard_badge {
             shell.request_redraw();
         }
 
@@ -751,48 +753,57 @@ where
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                if enabled
-                    && !shell.is_event_captured()
-                    && let Some(position) = cursor.position_over(bounds)
-                {
-                    if !state.common.is_focused {
-                        state.common.is_focused = true;
+                let Some(position) = cursor.position_over(bounds) else {
+                    if state.common.is_focused || state.drag.is_some() {
+                        state.common.set_focused(false);
+                        state.drag = None;
                         shell.request_redraw();
                     }
 
-                    state.common.keyboard_focus = false;
+                    return;
+                };
 
-                    let press_main = cursor_main(self.axis, bounds, position);
-                    let lower_center = center_at(
-                        len,
-                        state.width_spring(Thumb::Lower),
-                        state.position_spring(Thumb::Lower),
-                    );
-                    let upper_center = center_at(
-                        len,
-                        state.width_spring(Thumb::Upper),
-                        state.position_spring(Thumb::Upper),
-                    );
-                    let thumb = if !self.enabled_of(Thumb::Lower) {
-                        Thumb::Upper
-                    } else if !self.enabled_of(Thumb::Upper)
-                        || (press_main - lower_center).abs() <= (press_main - upper_center).abs()
-                    {
-                        Thumb::Lower
-                    } else {
-                        Thumb::Upper
-                    };
-
-                    if let Some(new_value) = locate(position) {
-                        let previous = (self.lower, self.upper);
-                        state.active = self.move_thumb(thumb, new_value);
-
-                        state.drag = Some((state.active, None));
-                        publish(self, shell, previous);
-                    }
-
-                    shell.capture_event();
+                if !enabled || shell.is_event_captured() {
+                    return;
                 }
+
+                if !state.common.is_focused {
+                    state.common.is_focused = true;
+                    shell.request_redraw();
+                }
+
+                state.common.keyboard_focus = false;
+
+                let press_main = cursor_main(self.axis, bounds, position);
+                let lower_center = center_at(
+                    len,
+                    state.width_spring(Thumb::Lower),
+                    state.position_spring(Thumb::Lower),
+                );
+                let upper_center = center_at(
+                    len,
+                    state.width_spring(Thumb::Upper),
+                    state.position_spring(Thumb::Upper),
+                );
+                let thumb = if !self.enabled_of(Thumb::Lower) {
+                    Thumb::Upper
+                } else if !self.enabled_of(Thumb::Upper)
+                    || (press_main - lower_center).abs() <= (press_main - upper_center).abs()
+                {
+                    Thumb::Lower
+                } else {
+                    Thumb::Upper
+                };
+
+                if let Some(new_value) = locate(position) {
+                    let previous = (self.lower, self.upper);
+                    state.active = self.move_thumb(thumb, new_value);
+
+                    state.drag = Some((state.active, None));
+                    publish(self, shell, previous);
+                }
+
+                shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerLifted { .. })
@@ -918,7 +929,15 @@ where
                     {
                         let previous = (self.lower, self.upper);
                         state.active = self.move_thumb(state.active, new_value);
+                        let changed = (previous.0.into() - self.lower.into()).abs() > f64::EPSILON
+                            || (previous.1.into() - self.upper.into()).abs() > f64::EPSILON;
                         publish(self, shell, previous);
+
+                        if changed {
+                            state.common.keyboard_badge_started_at = Some(now);
+                            shell.request_redraw();
+                        }
+
                         shell.capture_event();
                     }
                 }
@@ -928,8 +947,8 @@ where
                 ..
             }) => {
                 if state.common.is_focused {
-                    state.common.is_focused = false;
-                    state.common.keyboard_focus = false;
+                    state.common.set_focused(false);
+                    shell.request_redraw();
                     shell.capture_event();
                 }
             }
@@ -939,6 +958,7 @@ where
             _ => {}
         }
 
+        let keyboard_badge = state.common.keyboard_badge_visible(now);
         let active_circle = match state.active {
             Thumb::Lower => lower_circle,
             Thumb::Upper => upper_circle,
@@ -955,6 +975,7 @@ where
             && (state.drag.is_some()
                 || cursor_over_active
                 || state.common.keyboard_focus
+                || keyboard_badge
                 || label_following);
         state
             .common

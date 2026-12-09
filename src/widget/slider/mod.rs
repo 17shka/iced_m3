@@ -1,4 +1,4 @@
-use std::{fmt::Display, ops::RangeInclusive};
+use std::{fmt::Display, ops::RangeInclusive, time::Duration};
 
 use iced::{
     Border, Color, Element, Event, Length, Point, Rectangle,
@@ -56,6 +56,10 @@ const LABEL_TEXT_SIZE: f32 = 12.0;
 const LABEL_GAP: f32 = 8.0;
 
 const LABEL_TEXT_FADE_START: f32 = 0.85;
+
+/// How long the value badge stays visible after the value changes through the
+/// keyboard. Holding a key keeps refreshing it.
+const KEYBOARD_BADGE_HOLD: Duration = Duration::from_millis(600);
 
 const DISABLED_ACTIVE_OPACITY: f32 = crate::style::DISABLED_STATE_LAYER_OPACITY;
 const DISABLED_INACTIVE_OPACITY: f32 = crate::style::PRESSED_STATE_LAYER_OPACITY;
@@ -394,6 +398,7 @@ struct CommonState<P: text::Paragraph> {
     keyboard_modifiers: keyboard::Modifiers,
     is_focused: bool,
     keyboard_focus: bool,
+    keyboard_badge_started_at: Option<Instant>,
 
     label_scale_spring: SpringValue<f32>,
     focus_ring_spring: SpringValue<f32>,
@@ -419,6 +424,7 @@ impl<P: text::Paragraph> CommonState<P> {
             keyboard_modifiers: keyboard::Modifiers::default(),
             is_focused: false,
             keyboard_focus: false,
+            keyboard_badge_started_at: None,
             label_scale_spring: SpringValue::new(0.0, effects_spring, now),
             focus_ring_spring: SpringValue::new(0.0, effects_spring, now),
             style_spring: SpringValue::new(style, effects_spring, now),
@@ -445,6 +451,12 @@ impl<P: text::Paragraph> CommonState<P> {
     fn set_focused(&mut self, focused: bool) {
         self.is_focused = focused;
         self.keyboard_focus = focused;
+        self.keyboard_badge_started_at = None;
+    }
+
+    fn keyboard_badge_visible(&self, now: Instant) -> bool {
+        self.keyboard_badge_started_at
+            .is_some_and(|started| now.saturating_duration_since(started) < KEYBOARD_BADGE_HOLD)
     }
 }
 
@@ -888,12 +900,14 @@ where
             state.handle_position_spring.is_at_rest(),
             state.common.label_scale_spring.to > 0.5,
         );
+        let keyboard_badge = state.common.keyboard_badge_visible(now);
         let cursor_over_handle = enabled && cursor.is_over(bounds) && cursor.is_over(circle);
         let label_visible = !matches!(self.value_indicator, ValueIndicator::None)
             && enabled
             && (state.is_dragging
                 || cursor_over_handle
                 || state.common.keyboard_focus
+                || keyboard_badge
                 || label_following);
         let focus_target = (state.common.keyboard_focus && enabled) as u32 as f32;
         state
@@ -915,7 +929,7 @@ where
             && state
                 .drag_factor
                 .is_some_and(|target| (target - state.drag_display).abs() > 0.001);
-        if state.is_animating() || drag_is_chasing {
+        if state.is_animating() || drag_is_chasing || keyboard_badge {
             shell.request_redraw();
         }
 
@@ -940,43 +954,52 @@ where
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                let Some(position) = cursor.position_over(bounds) else {
+                    if state.common.is_focused || state.is_dragging {
+                        state.common.set_focused(false);
+                        state.is_dragging = false;
+                        state.drag_factor = None;
+                        shell.request_redraw();
+                    }
+
+                    return;
+                };
+
                 if !enabled || shell.is_event_captured() {
                     return;
                 }
 
-                if let Some(position) = cursor.position_over(bounds) {
-                    if !state.common.is_focused {
-                        state.common.is_focused = true;
-                        shell.request_redraw();
-                    }
-
-                    state.common.keyboard_focus = false;
-
-                    if state.common.keyboard_modifiers.command() {
-                        let _ = self.default.map(|default| change(self, shell, default));
-                        state.is_dragging = false;
-                        state.drag_factor = None;
-                    } else if let Some(new_value) = locate(position) {
-                        let target = value_factor(new_value, &self.range);
-                        change(self, shell, new_value);
-
-                        if continuous_drag {
-                            state.drag_display = state.handle_position_spring.value();
-                        } else {
-                            animate_handle_spring(
-                                &mut state.handle_position_spring,
-                                target,
-                                now,
-                                shell,
-                            );
-                        }
-
-                        state.is_dragging = true;
-                        state.drag_factor = Some(target);
-                    }
-
-                    shell.capture_event();
+                if !state.common.is_focused {
+                    state.common.is_focused = true;
+                    shell.request_redraw();
                 }
+
+                state.common.keyboard_focus = false;
+
+                if state.common.keyboard_modifiers.command() {
+                    let _ = self.default.map(|default| change(self, shell, default));
+                    state.is_dragging = false;
+                    state.drag_factor = None;
+                } else if let Some(new_value) = locate(position) {
+                    let target = value_factor(new_value, &self.range);
+                    change(self, shell, new_value);
+
+                    if continuous_drag {
+                        state.drag_display = state.handle_position_spring.value();
+                    } else {
+                        animate_handle_spring(
+                            &mut state.handle_position_spring,
+                            target,
+                            now,
+                            shell,
+                        );
+                    }
+
+                    state.is_dragging = true;
+                    state.drag_factor = Some(target);
+                }
+
+                shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerLifted { .. })
@@ -1073,7 +1096,14 @@ where
                 if let Some(new_value) = new_value
                     && let Some(new_value) = T::from_f64(new_value)
                 {
+                    let changed = (self.value.into() - new_value.into()).abs() > f64::EPSILON;
                     change(self, shell, new_value);
+
+                    if changed {
+                        state.common.keyboard_badge_started_at = Some(now);
+                        shell.request_redraw();
+                    }
+
                     shell.capture_event();
                 }
             }
@@ -1082,8 +1112,8 @@ where
                 ..
             }) => {
                 if state.common.is_focused {
-                    state.common.is_focused = false;
-                    state.common.keyboard_focus = false;
+                    state.common.set_focused(false);
+                    shell.request_redraw();
                     shell.capture_event();
                 }
             }
